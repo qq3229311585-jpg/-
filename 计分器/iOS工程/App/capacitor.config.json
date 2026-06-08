@@ -1,0 +1,11 @@
+{
+	"appId": "com.scoreboard.app",
+	"appName": "记分器",
+	"webDir": "mobile-web",
+	"server": {
+		"androidScheme": "https"
+	},
+	"packageClassList": [
+		"HapticsPlugin"
+	]
+}
