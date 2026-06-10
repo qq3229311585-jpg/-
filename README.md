@@ -9,7 +9,7 @@
 - 自动记录比赛历史、局分和逐分数据
 - 提供对阵统计，方便回看双方交手情况
 - 支持导出比赛数据，便于备份和分享
-- 同时维护 Mac、Android 与 iOS（源码测试版）
+- 多端覆盖：Mac、Web、iOS + Apple Watch
 
 ## 支持的运动
 
@@ -22,13 +22,12 @@
 
 当前版本资源请前往 Releases 页面获取：
 
-- [Releases](https://github.com/qq3229311585-jpg/-/releases)
+- [Releases](https://github.com/qq3229311585-jpg/scoreboard-web/releases)
 
 当前已发布内容包括：
 
 - Mac 安装包（Apple Silicon）
 - Android APK 测试包
-- iOS Xcode 工程源码
 
 ## Mac 安装说明
 
@@ -43,20 +42,20 @@
 2. 打开后将 `记分器` 拖入 `Applications`
 3. 如果首次打开遇到系统安全提示，请在系统设置中手动允许
 
-## iOS 当前状态
+## iOS + Apple Watch
 
-iOS 目前以 Xcode 工程源码形式提供，适合自用测试：
+iOS 和 Apple Watch 版本已独立维护，功能更为完整，详见：
 
-- 工程位置：`计分器/iOS工程/`
-- 打开方式：使用 Xcode 打开 `App.xcodeproj`
-- 安装方式：连接自己的 iPhone，使用个人 Apple ID 签名后直接运行到真机
+**[scoreboard — iOS + Apple Watch 专项仓库](https://github.com/qq3229311585-jpg/scoreboard)**
 
-当前 iOS 版本已具备：
+iOS + Watch 已具备的能力：
 
-- 基础比赛设置与横竖屏记分
-- 历史记录、对阵统计、详情查看
+- 完整比赛设置、横竖屏记分、历史记录与对阵统计
+- Apple Watch 独立记分（无需手机也可开赛）
+- 手机 ↔ 手表三层实时同步（sendMessage / applicationContext / transferUserInfo）
+- Watch 端心率记录（HealthKit），赛后在手机上查看心率曲线
 - 原生 Haptics 震动反馈
-- 侧滑返回与按钮返回的兼容方案
+- 数据导出 / 导入 / Mac 同步
 
 ## 当前版本方向
 
@@ -73,3 +72,4 @@ iOS 目前以 Xcode 工程源码形式提供，适合自用测试：
 - 完善比赛历史与对阵详情展示
 - 补强更多正式发布说明与版本管理
 - 持续修整交互细节与视觉表现
+
