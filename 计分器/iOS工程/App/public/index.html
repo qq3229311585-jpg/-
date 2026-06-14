@@ -662,6 +662,14 @@
     .d-section { margin-bottom: 24px; }
     .d-section-title { font-size: 11px; font-weight: 600; color: rgba(255,255,255,.35); letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 10px; }
     .d-card { background: rgba(255,255,255,.05); border-radius: 14px; overflow: hidden; }
+    .insight-card{background:rgba(255,255,255,.06);border-radius:14px;padding:14px 16px;margin-bottom:24px}
+    .insight-title{font-size:10px;font-weight:700;color:rgba(255,255,255,.32);letter-spacing:1.6px;text-transform:uppercase;margin-bottom:9px}
+    .insight-sentences p{font-size:14px;color:rgba(255,255,255,.75);line-height:1.7;margin:0 0 7px 0}
+    .insight-sentences p:last-child{margin-bottom:0}
+    .insight-hr-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-top:12px;padding-top:10px;border-top:1px solid rgba(255,255,255,.08)}
+    .insight-hr-badge{font-size:11px;font-weight:600;color:rgba(52,199,89,.9);letter-spacing:.3px}
+    .insight-hr-stat{font-size:11px;color:rgba(255,255,255,.45)}
+    .insight-hr-stat b{color:rgba(52,199,89,.85);font-weight:600}
     .detail-delete-wrap { padding-top: 6px; }
     .detail-delete-btn {
       width: 100%; border: none; border-radius: 14px;
@@ -996,7 +1004,7 @@
 
     /* ── 数据管理（设置页）── */
     #dataManageCard { margin-top:8px; }
-    html[data-platform="android"] #dataManageCard { display:none; }
+    html[data-native-platform="ios"] #dataManageCard { display:none; }
     .import-label { display:inline-block; cursor:pointer; }
     .import-label input[type=file] { display:none; }
     .import-file-btn {
@@ -1490,7 +1498,7 @@
       <div class="settings-row">
         <div class="settings-copy">
           <div class="settings-title">导入历史记录</div>
-          <div class="settings-desc">从之前导出的 JSON 文件合并数据</div>
+          <div class="settings-desc">支持导入 iOS 同步文件、iOS 导出文件和本应用历史 JSON</div>
         </div>
         <label class="import-label">
           <input type="file" accept=".json" onchange="importHistory(event)">
@@ -2580,7 +2588,7 @@ function renderHistoryList(){
           <span class="h-team ${w===1?'winner':'loser'}">${r.names[1]}</span>
         </div>
         ${scoreInfo.detail?`<div class="h-set-line">${scoreInfo.detail}</div>`:''}
-        <div class="h-duration">${dur}</div>
+        <div class="h-duration">${dur}${r.swingCount?` · 🏸 ${r.swingCount}拍`:''}</div>
       </div>`;
     return cardInner;
   }).join('');
@@ -2695,6 +2703,7 @@ function renderDetail(r){
         <span style="font-size:11px;font-weight:400;color:rgba(255,255,255,.35)">
           <span style="display:inline-block;width:10px;height:3px;background:#D95F4B;vertical-align:middle;border-radius:2px;margin-right:3px"></span>${names[0]}
           <span style="display:inline-block;width:10px;height:3px;background:#4A7FA8;vertical-align:middle;border-radius:2px;margin:0 3px 0 10px"></span>${names[1]}
+          ${Array.isArray(r.heartRateTimeline)&&r.heartRateTimeline.length>=2?`<span style="display:inline-block;width:10px;height:3px;background:#34C759;vertical-align:middle;border-radius:2px;margin:0 3px 0 10px"></span>心率`:''}
         </span>
       </div>
       <div class="d-card" style="padding:8px 8px 4px">${progChart}</div>
@@ -2738,6 +2747,31 @@ function renderDetail(r){
   // 节奏分析
   html+=buildPaceSection(r,setSections);
 
+  // Codex added: 旧版补挥拍统计展示，便于和 iOS 导入数据对齐
+  if(r.swingCount>0){
+    const totalPoints=(r.events||[]).length;
+    const swingsPerPt=totalPoints>0?(r.swingCount/totalPoints).toFixed(1):'--';
+    const durMin=(r.duration||0)/60000;
+    const swingsPerMin=durMin>0.5?(r.swingCount/durMin).toFixed(1):'--';
+    html+=`<div class="d-section"><div class="d-section-title">挥拍统计</div><div class="d-card">
+      <div class="set-row">
+        <span class="set-label">总挥拍</span>
+        <span class="set-score" style="color:#FFD60A;font-weight:700">${r.swingCount}</span>
+        <span class="set-time">次</span>
+      </div>
+      <div class="set-row">
+        <span class="set-label">每分钟</span>
+        <span class="set-score">${swingsPerMin}</span>
+        <span class="set-time">次/min</span>
+      </div>
+      <div class="set-row">
+        <span class="set-label">每球</span>
+        <span class="set-score">${swingsPerPt}</span>
+        <span class="set-time">次/分</span>
+      </div>
+    </div></div>`;
+  }
+
   // 分局详情
   html+=`<div class="d-section"><div class="d-section-title">分局详情</div>`;
   setSections.forEach(section=>{
@@ -2752,11 +2786,28 @@ function renderDetail(r){
         </div>
         <div class="set-detail-rule">${buildSetRuleSummary(r, section)}</div>
         ${section.events.length>1 ? `<div class="chart-wrap">${buildChartFromEvents(section.events)}</div>` : ''}
+        ${(()=>{
+          const hrTimeline=r.heartRateTimeline;
+          if(!Array.isArray(hrTimeline)||!hrTimeline.length)return '';
+          const startMs=section.events[0]?.elapsedMs ?? null;
+          const endMs=section.events[section.events.length-1]?.elapsedMs ?? null;
+          if(startMs==null||endMs==null)return '';
+          const pts=hrTimeline
+            .filter(p=>p&&p.bpm>=30&&p.bpm<=250)
+            .filter(p=>{
+              const off=p.timestamp-r.date;
+              return off>=startMs && off<=endMs+5000;
+            });
+          if(pts.length<2)return '';
+          const hrName=(r.hrPlayerIdx===0||r.hrPlayerIdx===1)?(names[r.hrPlayerIdx]||'球员'):(names[0]||'球员');
+          return buildSetHRChart(pts, hrName);
+        })()}
         ${buildLogFromEvents(section.events,names)}
       </div>
     </div>`;
   });
   html+=`</div>`;
+  html+=buildInsightSummary(r,names);
   html+=`<div class="detail-delete-wrap"><button class="detail-delete-btn" onclick="showDeleteConfirm()">删除这条记录</button></div>`;
 
   body.innerHTML=html;
@@ -2991,6 +3042,294 @@ function buildLogFromEvents(evs,names){
   }).join('');
 }
 
+// ══════════════════════════════════════════
+// 规则引擎：三句话洞察总结
+// ══════════════════════════════════════════
+function buildInsightSummary(r, names) {
+  const evs = r.events || [];
+  if (evs.length < 5) return '';
+  const w = r.winner;
+  const wName = w != null ? names[w] : null;
+
+  let leadChanges = 0, prevLdr = -1;
+  evs.forEach(ev => {
+    const ldr = ev.cumA > ev.cumB ? 0 : ev.cumA < ev.cumB ? 1 : -1;
+    if (prevLdr !== -1 && ldr !== -1 && ldr !== prevLdr) leadChanges++;
+    prevLdr = ldr;
+  });
+
+  let maxDeficit = 0;
+  if (w != null) {
+    evs.forEach(ev => {
+      const behind = (w === 0 ? ev.cumB - ev.cumA : ev.cumA - ev.cumB);
+      if (behind > maxDeficit) maxDeficit = behind;
+    });
+  }
+
+  let best = {p: -1, cnt: 0, startIdx: 0};
+  let cur  = {p: -1, cnt: 0, startIdx: 0};
+  evs.forEach((ev, i) => {
+    if (ev.p === cur.p) { cur.cnt++; }
+    else { cur = {p: ev.p, cnt: 1, startIdx: i}; }
+    if (cur.cnt > best.cnt) best = {...cur};
+  });
+
+  const setSecs = buildSetSections(r);
+  const scoreStr = setSecs.map(s => `${s.score[0]}:${s.score[1]}`).join(' / ');
+  let shape = '';
+  if (maxDeficit === 0 && w != null)       shape = '，全程保持领先';
+  else if (maxDeficit >= 5 && leadChanges === 0) shape = `，曾落后 ${maxDeficit} 分后完成反超`;
+  else if (leadChanges >= 3)               shape = `，${leadChanges} 次领先权交换，比分拉锯激烈`;
+  else if (leadChanges > 0)                shape = `，经历 ${leadChanges} 次反超后锁定胜局`;
+  const s1 = w != null
+    ? `${wName} 以 ${scoreStr} 获胜${shape}。`
+    : `比赛最终比分 ${scoreStr}${shape}。`;
+
+  let s2 = '';
+  if (best.cnt >= 3) {
+    const atScore = best.startIdx > 0
+      ? `${evs[best.startIdx - 1].cumA}:${evs[best.startIdx - 1].cumB}`
+      : '0:0';
+    s2 = `${names[best.p]} 最大连续拿下 ${best.cnt} 分（比分 ${atScore} 时启动），是全场最关键的一波。`;
+  } else if (leadChanges > 0) {
+    for (let i = 1; i < evs.length; i++) {
+      const pl = evs[i-1].cumA > evs[i-1].cumB ? 0 : evs[i-1].cumA < evs[i-1].cumB ? 1 : -1;
+      const cl = evs[i].cumA   > evs[i].cumB   ? 0 : evs[i].cumA   < evs[i].cumB   ? 1 : -1;
+      if (pl !== -1 && cl !== -1 && pl !== cl) {
+        s2 = `比分在 ${evs[i].cumA}:${evs[i].cumB} 时首次出现反超，此后局势持续变化。`;
+        break;
+      }
+    }
+  }
+
+  let s3 = '';
+  const ms = evs.map(e => e.pointMs || 0).filter(v => v > 200 && v < 600000);
+  if (ms.length >= 6) {
+    const h = Math.floor(ms.length / 2);
+    const avg1 = ms.slice(0, h).reduce((a, b) => a + b, 0) / h;
+    const avg2 = ms.slice(h).reduce((a, b) => a + b, 0) / (ms.length - h);
+    const ratio = avg2 / avg1;
+    if (ratio > 1.3)
+      s3 = `后半局节奏放慢约 ${Math.round((ratio - 1) * 100)}%，注意体能分配和节奏控制。`;
+    else if (ratio < 0.75)
+      s3 = `后半局节奏提速 ${Math.round((1 - ratio) * 100)}%，主动加压效果明显。`;
+  }
+  if (!s3 && w != null) {
+    const last5 = evs.slice(-5);
+    const wLast = last5.filter(e => e.p === w).length;
+    if (wLast >= 4)      s3 = `收局稳定，最后 5 分赢了 ${wLast} 分，关键时刻心理出色。`;
+    else if (wLast <= 1) s3 = `收局较险，最后 5 分仅得 ${wLast} 分，可以加强比赛后段的稳定性。`;
+  }
+  if (!s3) s3 = '全场节奏平稳，前后半局差异不大。';
+
+  let hrHtml='';
+  const hrData=r.heartRateTimeline||[];
+  if(hrData.length>=3){
+    const bpms=hrData.map(s=>s.bpm).filter(b=>b>30&&b<250);
+    if(bpms.length>=3){
+      const avgBpm=Math.round(bpms.reduce((a,b)=>a+b,0)/bpms.length);
+      const maxBpm=Math.max(...bpms);
+      const minBpm=Math.min(...bpms);
+      const M=hrMetricsForRecord(r);
+      const peakZone=hrZoneOf(maxBpm, M.bounds);
+      const zoneNames=['🚶 轻松','🏃 中等','⚡ 中高','💪 高强度','🔥 极限'];
+      const avgZone=hrZoneOf(avgBpm, M.bounds);
+      const zoneSecs=hrZoneDistribution(hrData, M.bounds);
+      const totalSec=zoneSecs.reduce((a,b)=>a+b,0)||1;
+      const trimp=trimpScore(zoneSecs);
+      const fmtMin=s=>{const m=Math.round(s/60);return m>0?m+'′':Math.round(s)+'″';};
+      let barHtml='';
+      for(let z=4;z>=0;z--){
+        const pctW=Math.round(zoneSecs[z]/totalSec*100);
+        if(pctW<=0) continue;
+        barHtml+=`<div style="display:flex;align-items:center;gap:6px;margin-top:4px">
+          <span style="font-size:10px;width:52px;color:${HR_ZONE_COLORS[z]}">${HR_ZONE_LABELS[z]}</span>
+          <div style="flex:1;height:7px;border-radius:4px;background:rgba(255,255,255,.07);overflow:hidden">
+            <div style="height:100%;width:${pctW}%;background:${HR_ZONE_COLORS[z]};border-radius:4px"></div>
+          </div>
+          <span style="font-size:10px;width:34px;text-align:right;color:rgba(255,255,255,.4)">${fmtMin(zoneSecs[z])}</span>
+        </div>`;
+      }
+      const refNote=M.restingHR?`最大 ${M.maxHR} · 静息 ${M.restingHR}`:`最大 ${M.maxHR}`;
+      const calHtml=r.calories?` <span class="insight-hr-stat">消耗 <b>${r.calories}</b> kcal</span>`:'';
+      hrHtml=`<div class="insight-hr-row">
+        <span class="insight-hr-badge">${zoneNames[avgZone-1]}</span>
+        <span class="insight-hr-stat">平均 <b>${avgBpm}</b></span>
+        <span class="insight-hr-stat">峰值 <b>${maxBpm}</b>（${zoneNames[peakZone-1].replace(/^\S+\s/,'')}）</span>
+        <span class="insight-hr-stat">谷值 <b>${minBpm}</b> bpm</span>
+        <span class="insight-hr-stat">负荷 <b>${trimp}</b></span>${calHtml}
+      </div>
+      <div style="margin-top:8px">${barHtml}</div>
+      <div style="font-size:9px;color:rgba(255,255,255,.3);margin-top:6px">区间按个人最大心率推算（${refNote}）</div>
+      ${buildHRProgress(r)}`;
+    }
+  }
+
+  return `<div class="insight-card">
+    <div class="insight-title">比赛总结</div>
+    <div class="insight-sentences">
+      <p>${s1}</p>
+      ${s2 ? `<p>${s2}</p>` : ''}
+      <p>${s3}</p>
+    </div>
+    ${hrHtml}
+  </div>`;
+}
+
+// ── 心率辅助 ──
+let selfHRMetrics = { age: null, restingHR: null };
+function estimateMaxHR(age){
+  const a=Number(age);
+  if(Number.isFinite(a)&&a>0) return Math.round(208-0.7*a);
+  return 190;
+}
+function hrZoneBounds(maxHR,restingHR){
+  const max=Number(maxHR)||190;
+  const rest=Number(restingHR);
+  if(Number.isFinite(rest)&&rest>25&&rest<120){
+    const reserve=max-rest;
+    return [0.5,0.6,0.7,0.8,0.9].map(p=>Math.round(rest+reserve*p));
+  }
+  return [0.6,0.7,0.8,0.9,1].map(p=>Math.round(max*p));
+}
+function hrMetricsForRecord(r){
+  let age=null,restingHR=null,isSelf=false;
+  try{
+    const pid=r?.hrProfileId;
+    if(pid!=null){
+      const ps=JSON.parse(localStorage.getItem('sb_profiles')||'[]');
+      const p=ps.find(x=>x.id===pid);
+      if(p){
+        if(p.age!=null) age=p.age;
+        if(p.restingHR!=null) restingHR=p.restingHR;
+        isSelf=!!p.isSelf;
+      }
+    }
+  }catch(_){}
+  if(isSelf){
+    if(age==null) age=selfHRMetrics.age;
+    if(restingHR==null) restingHR=selfHRMetrics.restingHR;
+  }
+  const maxHR=estimateMaxHR(age);
+  return {age,restingHR,maxHR,bounds:hrZoneBounds(maxHR,restingHR)};
+}
+const HR_ZONE_LABELS=['🚶 热身','🏃 燃脂','⚡ 有氧','💪 无氧','🔥 极限'];
+const HR_ZONE_COLORS=['#5AC8FA','#34C759','#FFD60A','#FF9500','#FF3B30'];
+function hrZoneOf(bpm,bounds){
+  if(bpm>=bounds[4]) return 5;
+  if(bpm>=bounds[3]) return 4;
+  if(bpm>=bounds[2]) return 3;
+  if(bpm>=bounds[1]) return 2;
+  return 1;
+}
+function hrZoneDistribution(timeline,bounds){
+  const secs=[0,0,0,0,0];
+  const pts=(timeline||[])
+    .filter(p=>p&&p.bpm>=30&&p.bpm<=250)
+    .sort((a,b)=>a.timestamp-b.timestamp);
+  for(let i=0;i<pts.length;i++){
+    const dt=i<pts.length-1?(pts[i+1].timestamp-pts[i].timestamp)/1000:0;
+    const d=Math.min(Math.max(0,dt),30);
+    secs[hrZoneOf(pts[i].bpm,bounds)-1]+=d;
+  }
+  return secs;
+}
+function trimpScore(zoneSecs){
+  return Math.round(zoneSecs.reduce((sum,s,i)=>sum+(s/60)*(i+1),0));
+}
+function scoreAtOffset(events,offsetMs){
+  let a=0,b=0;
+  for(const e of (events||[])){
+    if((e.elapsedMs??0)<=offsetMs){ a=e.cumA ?? a; b=e.cumB ?? b; }
+    else break;
+  }
+  return [a,b];
+}
+function buildHRProgress(r){
+  const tl=(r.heartRateTimeline||[])
+    .filter(p=>p&&p.bpm>=30&&p.bpm<=250)
+    .sort((a,b)=>a.timestamp-b.timestamp);
+  const events=r.events||[];
+  if(tl.length<5||events.length<2) return '';
+  let lead={s:0,n:0}, trail={s:0,n:0}, even={s:0,n:0};
+  let peak=tl[0];
+  for(const p of tl){
+    const off=p.timestamp-r.date;
+    const [a,b]=scoreAtOffset(events,off);
+    if(a>b){ lead.s+=p.bpm; lead.n++; }
+    else if(a<b){ trail.s+=p.bpm; trail.n++; }
+    else { even.s+=p.bpm; even.n++; }
+    if(p.bpm>peak.bpm) peak=p;
+  }
+  const avg=o=>o.n?Math.round(o.s/o.n):null;
+  const aLead=avg(lead),aTrail=avg(trail),aEven=avg(even);
+  const peakOff=Math.max(0,peak.timestamp-r.date);
+  const [pa,pb]=scoreAtOffset(events,peakOff);
+  const peakMin=Math.floor(peakOff/60000);
+  const peakSec=Math.floor((peakOff%60000)/1000);
+  const peakTime=peakMin>0?`第 ${peakMin} 分`:`第 ${peakSec} 秒`;
+  let insight='';
+  if(aLead!=null&&aTrail!=null){
+    const diff=aTrail-aLead;
+    if(diff>=5) insight=`落后时心率比领先时高 ${diff} bpm，劣势下你更紧张或更拼。`;
+    else if(diff<=-5) insight=`领先时心率反而比落后时高 ${-diff} bpm，顺风时打得更投入。`;
+    else insight=`领先和落后时心率相近，情绪比较稳定。`;
+  }
+  const stat=(label,val,clr)=>val==null?'':`<span class="insight-hr-stat">${label} <b style="color:${clr}">${val}</b></span>`;
+  return `<div style="margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,.08)">
+    <div style="font-size:10px;color:rgba(255,255,255,.42);margin-bottom:6px;letter-spacing:.3px">心率 × 战况</div>
+    <div style="display:flex;flex-wrap:wrap;gap:6px 14px">
+      ${stat('领先时',aLead,'#34C759')}
+      ${stat('落后时',aTrail,'#FF9500')}
+      ${stat('打平时',aEven,'#5AC8FA')}
+    </div>
+    <div class="insight-hr-stat" style="margin-top:6px">峰值 <b style="color:#FF3B30">${peak.bpm}</b> bpm 出现在 ${peakTime}（比分 ${pa}:${pb}）</div>
+    ${insight?`<div style="font-size:10px;color:rgba(255,255,255,.5);margin-top:6px;line-height:1.5">${insight}</div>`:''}
+  </div>`;
+}
+function buildSetHRChart(points,playerName){
+  if(!points||points.length<2) return '';
+  const isDark=colorMode!=='light';
+  const W=360,H=72;
+  const pad={top:10,right:8,bottom:18,left:44};
+  const innerW=W-pad.left-pad.right;
+  const innerH=H-pad.top-pad.bottom;
+  const bpms=points.map(p=>p.bpm);
+  const minB=Math.max(40,Math.min(...bpms)-5);
+  const maxB=Math.max(minB+1,Math.max(...bpms)+5);
+  const range=maxB-minB;
+  const ts0=points[0].timestamp;
+  const ts1=points[points.length-1].timestamp;
+  const tRange=Math.max(1,ts1-ts0);
+  const toX=t=>+(pad.left+((t-ts0)/tRange)*innerW).toFixed(1);
+  const toY=b=>+(pad.top+(1-(b-minB)/range)*innerH).toFixed(1);
+  const pathD=points.map((p,i)=>`${i===0?'M':'L'}${toX(p.timestamp)} ${toY(p.bpm)}`).join(' ');
+  const areaD=`M${toX(points[0].timestamp)} ${H-pad.bottom} `+points.map(p=>`L${toX(p.timestamp)} ${toY(p.bpm)}`).join(' ')+` L${toX(points[points.length-1].timestamp)} ${H-pad.bottom} Z`;
+  const axisClr=isDark?'rgba(255,255,255,.22)':'rgba(0,0,0,.38)';
+  const gridClr=isDark?'rgba(255,255,255,.1)':'rgba(0,0,0,.1)';
+  const avgBpm=Math.round(bpms.reduce((a,b)=>a+b,0)/bpms.length);
+  return `<div style="padding:6px 8px 4px">
+    <div style="font-size:10px;font-weight:600;color:rgba(255,100,100,.8);margin-bottom:3px;letter-spacing:.3px">
+      ♥ ${playerName} 心率 · 均 ${avgBpm} bpm · 峰 ${Math.max(...bpms)} bpm
+    </div>
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:auto;display:block">
+      <defs>
+        <linearGradient id="hrg_${avgBpm}" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#FF3B30" stop-opacity=".35"/>
+          <stop offset="1" stop-color="#FF3B30" stop-opacity=".03"/>
+        </linearGradient>
+      </defs>
+      <path d="${areaD}" fill="url(#hrg_${avgBpm})"/>
+      <line x1="${pad.left}" y1="${pad.top}" x2="${pad.left}" y2="${H-pad.bottom}" stroke="${gridClr}" stroke-width="1"/>
+      <line x1="${pad.left}" y1="${H-pad.bottom}" x2="${W-pad.right}" y2="${H-pad.bottom}" stroke="${gridClr}" stroke-width="1"/>
+      <path d="${pathD}" fill="none" stroke="rgba(255,80,80,.85)" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+      <text x="${pad.left-4}" y="${pad.top+5}" fill="${axisClr}" font-size="9" text-anchor="end">${maxB}</text>
+      <text x="${pad.left-4}" y="${H-pad.bottom+1}" fill="${axisClr}" font-size="9" text-anchor="end">${minB}</text>
+      <text x="${pad.left}" y="${H-3}" fill="${axisClr}" font-size="9">开始</text>
+      <text x="${W-pad.right}" y="${H-3}" fill="${axisClr}" font-size="9" text-anchor="end">结束</text>
+    </svg>
+  </div>`;
+}
 // ── 时间格式化 ──
 function fmtDuration(ms){
   if(!ms||ms<1000)return '';
@@ -3161,6 +3500,31 @@ function buildProgressionChart(r,setSections){
   const yFA=parseFloat(yOf(fA)),yFB=parseFloat(yOf(fB));
   const labAY=(Math.abs(yFA-yFB)<11?yFA-5:yFA+4).toFixed(1);
   const labBY=(Math.abs(yFA-yFB)<11?yFB+10:yFB+4).toFixed(1);
+  // Codex added: 旧版全场走势叠加心率线，直接复用 iOS 导入的 heartRateTimeline
+  let hrPath='';
+  const hrData=r.heartRateTimeline||[];
+  if(hrData.length>=3){
+    const matchStart=evs[0]?.t||(r.date-(r.duration||0));
+    const matchEnd=evs[evs.length-1]?.t||r.date;
+    const matchSpan=matchEnd-matchStart||1;
+    const bpms=hrData.map(s=>s.bpm).filter(b=>b>30&&b<250);
+    if(bpms.length>=3){
+      const hrMin=Math.min(...bpms)-5;
+      const hrMax=Math.max(...bpms)+5;
+      const hrSpan=hrMax-hrMin||1;
+      const validSamples=hrData.filter(s=>s.bpm>30&&s.bpm<250);
+      const hrXY=validSamples.map(s=>{
+        const t=s.timestamp;
+        const frac=Math.max(0,Math.min(1,(t-matchStart)/matchSpan));
+        const x=(pad.left+frac*iW).toFixed(1);
+        const y=(pad.top+iH*(1-(s.bpm-hrMin)/hrSpan)).toFixed(1);
+        return {x,y};
+      });
+      if(hrXY.length>=2){
+        hrPath=`<path d="${hrXY.map((p,i)=>`${i===0?'M':'L'}${p.x} ${p.y}`).join(' ')}" fill="none" stroke="#34C759" stroke-width="1.5" stroke-linejoin="round" opacity=".65" stroke-dasharray="4,2"/>`;
+      }
+    }
+  }
   return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:auto;display:block;overflow:visible">
     <path d="${fillA}" class="prog-fill-a"/>
     <path d="${fillB}" class="prog-fill-b"/>
@@ -3168,6 +3532,7 @@ function buildProgressionChart(r,setSections){
     <line x1="${pad.left}" y1="${H-pad.bottom}" x2="${W-pad.right}" y2="${H-pad.bottom}" stroke="${p_gridClr}" stroke-width="1"/>
     <path d="${pathA}" fill="none" stroke-width="2" stroke-linejoin="round" class="prog-line-a"/>
     <path d="${pathB}" fill="none" stroke-width="2" stroke-linejoin="round" class="prog-line-b"/>
+    ${hrPath}
     <text x="${pad.left}" y="${H-6}" fill="${p_axisClr}" font-size="9">开始</text>
     <text x="${(W-pad.right-2).toFixed(1)}" y="${H-6}" fill="${p_axisClr}" font-size="9" text-anchor="end">结束</text>
     <text x="${(W-pad.right+3)}" y="${labAY}" fill="#D95F4B" font-size="9" opacity=".9">${fA}</text>
@@ -3637,8 +4002,81 @@ function exportHistory(){
 }
 
 // ══════════════════════════════════════════
-// 导入数据（Mac/桌面端）
+// 导入数据（Mac / Android）
 // ══════════════════════════════════════════
+const IMPORT_HISTORY_LIMIT = 300;
+
+function looksLikeInternalHistoryRecord(record){
+  return !!(record && typeof record === 'object' &&
+    (Array.isArray(record.names) || Array.isArray(record.events) || record.date || record.date_iso));
+}
+
+function normalizeImportedEvent(ev){
+  if(!ev || typeof ev !== 'object') return null;
+  const p = Number.isInteger(ev.p) ? ev.p : (ev.scorer_side === 'A' ? 0 : 1);
+  return {
+    p,
+    delta: Number(ev.delta || 1),
+    setIndex: Number(ev.setIndex || ev.set_no || 1),
+    t: Number(ev.t || 0),
+    elapsedMs: Number(ev.elapsedMs ?? (ev.elapsed_sec ? ev.elapsed_sec * 1000 : 0)),
+    pointMs: Number(ev.pointMs ?? (ev.point_duration_sec ? ev.point_duration_sec * 1000 : 0)),
+    cumA: Number(ev.cumA ?? ev.score_a ?? 0),
+    cumB: Number(ev.cumB ?? ev.score_b ?? 0),
+  };
+}
+
+function normalizeImportedRecord(record){
+  if(!record || typeof record !== 'object') return null;
+  const date = Number(record.date || (record.date_iso ? new Date(record.date_iso).getTime() : 0) || record.id || Date.now());
+  const sport = record.sport || 'badminton';
+  const names = Array.isArray(record.names) && record.names.length >= 2
+    ? record.names
+    : [record.player_a || '我方', record.player_b || '对手'];
+  const exportSets = Array.isArray(record.sets) && record.sets.length && !Array.isArray(record.sets[0])
+    ? record.sets.map(s=>[Number(s.score_a || 0), Number(s.score_b || 0)])
+    : [];
+  const rawSetScores = Array.isArray(record.setScores) && record.setScores.length
+    ? record.setScores
+    : (Array.isArray(record.sets) && record.sets.length && Array.isArray(record.sets[0]) ? record.sets : exportSets);
+  const setScores = rawSetScores.map(sc=>Array.isArray(sc) ? [Number(sc[0] || 0), Number(sc[1] || 0)] : [0, 0]);
+  const events = Array.isArray(record.events) ? record.events.map(normalizeImportedEvent).filter(Boolean) : [];
+
+  return {
+    id: Number(record.id || date || Date.now()),
+    date,
+    sport,
+    names,
+    winner: Number.isInteger(record.winner) ? record.winner : (record.winner === 0 || record.winner === 1 ? Number(record.winner) : null),
+    duration: Number(record.duration || (record.duration_sec ? record.duration_sec * 1000 : 0)),
+    rules: record.rules || {},
+    sets: setScores,
+    setScores,
+    setTimes: Array.isArray(record.setTimes) ? record.setTimes.map(x=>Number(x || 0)) : [],
+    events,
+    heartRateTimeline: Array.isArray(record.heartRateTimeline) ? record.heartRateTimeline : [],
+    hrPlayerIdx: Number.isInteger(record.hrPlayerIdx) ? record.hrPlayerIdx : 0,
+    hrProfileId: record.hrProfileId ?? null,
+    swingCount: Number.isInteger(record.swingCount) ? record.swingCount : 0,
+    calories: Number.isFinite(record.calories) ? Number(record.calories) : null,
+    _saved: true,
+  };
+}
+
+function parseImportedHistoryPayload(data){
+  if(Array.isArray(data)){
+    return data.map(normalizeImportedRecord).filter(r=>r && r.id);
+  }
+  if(looksLikeInternalHistoryRecord(data)){
+    const one = normalizeImportedRecord(data);
+    return one ? [one] : [];
+  }
+  if(Array.isArray(data.matches)){
+    return data.matches.map(normalizeImportedRecord).filter(r=>r && r.id);
+  }
+  return [];
+}
+
 function importHistory(event){
   const file=event.target.files[0];
   if(!file)return;
@@ -3646,46 +4084,37 @@ function importHistory(event){
   reader.onload=e=>{
     try{
       const data=JSON.parse(e.target.result);
-      // 支持直接数组格式或带 matches 字段的导出格式
-      let incoming=[];
-      if(Array.isArray(data)) incoming=data;
-      else if(Array.isArray(data.matches)){
-        // 把导出格式转回内部格式（尽量还原）
-        incoming=data.matches.map(m=>({
-          id: m.id,
-          date: new Date(m.date_iso).getTime()||m.id,
-          sport: m.sport,
-          names: [m.player_a,m.player_b],
-          winner: m.winner,
-          duration: m.duration_sec?m.duration_sec*1000:0,
-          rules: m.rules||{},
-          sets: (m.sets||[]).map(s=>[s.score_a,s.score_b]),
-          setScores: (m.sets||[]).map(s=>[s.score_a,s.score_b]),
-          setTimes: [],
-          events: (m.events||[]).map(ev=>({
-            p: ev.scorer_side==='A'?0:1,
-            delta: 1,
-            setIndex: ev.set_no||1,
-            t: 0,
-            elapsedMs: ev.elapsed_sec?ev.elapsed_sec*1000:0,
-            pointMs: ev.point_duration_sec?ev.point_duration_sec*1000:0,
-            cumA: ev.score_a,
-            cumB: ev.score_b,
-          })),
-          _saved: true,
-        }));
+      const incoming=parseImportedHistoryPayload(data);
+      if(!incoming.length){
+        alert('文件里没有可导入的历史记录');
+        event.target.value='';
+        return;
       }
+
       let existing=[];
       try{existing=JSON.parse(localStorage.getItem('sb_history')||'[]');}catch(_){}
-      const existingIds=new Set(existing.map(r=>r.id));
-      const toAdd=incoming.filter(r=>r.id&&!existingIds.has(r.id));
-      if(!toAdd.length){alert('没有发现新记录（可能已全部导入过）');return;}
-      const merged=[...toAdd,...existing].sort((a,b)=>b.date-a.date).slice(0,200);
+
+      const mergedById=new Map();
+      existing.forEach(r=>{ if(r && r.id) mergedById.set(r.id, r); });
+
+      let added=0, updated=0;
+      incoming.forEach(r=>{
+        if(!r || !r.id) return;
+        if(mergedById.has(r.id)) updated++;
+        else added++;
+        mergedById.set(r.id, r);
+      });
+
+      const merged=Array.from(mergedById.values())
+        .sort((a,b)=>Number(b.date||0)-Number(a.date||0))
+        .slice(0,IMPORT_HISTORY_LIMIT);
+
       localStorage.setItem('sb_history',JSON.stringify(merged));
-      alert(`成功导入 ${toAdd.length} 条记录`);
+      const dropped=Math.max(0, mergedById.size - merged.length);
+      alert(`导入完成：新增 ${added} 条，更新 ${updated} 条${dropped ? `，超出上限未保留 ${dropped} 条旧记录` : ''}`);
       if(typeof renderHistoryList==='function') renderHistoryList();
     }catch(err){
-      alert('文件格式有误，请选择由本应用导出的 JSON 文件');
+      alert('文件格式有误，请选择 iOS 同步文件、iOS 导出文件或本应用导出的 JSON 文件');
     }
     event.target.value='';
   };
